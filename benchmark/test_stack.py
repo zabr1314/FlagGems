@@ -102,6 +102,10 @@ class PrivateStackBenchmark(StackBenchmark):
 @pytest.mark.skipif(
     flag_gems.vendor_name == "tsingmicro", reason="Issue #4131: not working"
 )
+@pytest.mark.skipif(
+    flag_gems.vendor_name == "ascend",
+    reason="Triton compilation fails for aten::_stack on Ascend",
+)
 def test__stack():
     bench = PrivateStackBenchmark(
         op_name="_stack",
@@ -127,7 +131,12 @@ def stack_backward_input_fn(shape, dtype, device):
 
 
 @pytest.mark.stack_backward
-def test_stack_backward():
+def test_stack_backward(monkeypatch):
+    # Both torch.stack backward (StackBackward0) and flag_gems.stack backward
+    # return zero-copy select views without launching a device kernel, so
+    # --kernel-check has nothing to profile and operator-mode timing avoids
+    # kernel-only profiler failures on zero-kernel ops.
+    monkeypatch.setattr(base.Config, "mode", consts.BenchMode.OPERATOR)
     bench = base.GenericBenchmark(
         input_fn=stack_backward_input_fn,
         op_name="stack_backward",
@@ -136,4 +145,5 @@ def test_stack_backward():
         dtypes=consts.FLOAT_DTYPES,
         is_backward=True,
     )
+    bench.kernel_check_exempt = True
     bench.run()
